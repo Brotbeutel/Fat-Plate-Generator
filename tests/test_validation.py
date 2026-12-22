@@ -1,6 +1,7 @@
 """check_exported_stl(): synthetic meshes, independent of the template STLs."""
 from __future__ import annotations
 
+import io
 from pathlib import Path
 
 import numpy as np
@@ -8,6 +9,11 @@ import pytest
 import trimesh
 
 import fat_plate_generator as fpg
+
+
+class TTYStringIO(io.StringIO):
+    def isatty(self):
+        return True
 
 
 def write_box(path, extents=(10.0, 20.0, 5.0)):
@@ -91,6 +97,57 @@ def test_does_not_touch_the_file(tmp_path):
     before = path.read_bytes()
     fpg.check_exported_stl(path)
     assert path.read_bytes() == before
+
+
+def test_warn_always_colors_each_line(monkeypatch, capsys):
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.setenv("TERM", "xterm-256color")
+    fpg.warn("WARNING: test\n  - detail", "always")
+    err = capsys.readouterr().err
+    assert err == (
+        "\x1b[38;5;208mWARNING: test\x1b[0m\n"
+        "\x1b[38;5;208m  - detail\x1b[0m\n"
+    )
+
+
+def test_warn_never_and_no_color_keep_plain_text(monkeypatch, capsys):
+    monkeypatch.setenv("NO_COLOR", "1")
+    monkeypatch.setenv("TERM", "xterm-256color")
+    fpg.warn("WARNING: test\n  - detail", "never")
+    assert capsys.readouterr().err == "WARNING: test\n  - detail\n"
+
+    fpg.warn("WARNING: test\n  - detail", "auto")
+    assert capsys.readouterr().err == "WARNING: test\n  - detail\n"
+
+
+def test_warn_always_overrides_no_color(monkeypatch, capsys):
+    monkeypatch.setenv("NO_COLOR", "1")
+    monkeypatch.setenv("TERM", "xterm-256color")
+    fpg.warn("WARNING: test", "always")
+    assert capsys.readouterr().err.startswith("\x1b[38;5;208mWARNING: test\x1b[0m\n")
+
+
+def test_warn_auto_uses_tty_and_respects_dumb(monkeypatch):
+    stream = TTYStringIO()
+    monkeypatch.setattr(fpg.sys, "stderr", stream)
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.setenv("TERM", "xterm-256color")
+    if fpg.sys.platform == "win32":
+        monkeypatch.setattr(fpg, "_enable_windows_virtual_terminal", lambda: True)
+    fpg.warn("WARNING: tty", "auto")
+    assert stream.getvalue().startswith("\x1b[38;5;208mWARNING: tty\x1b[0m\n")
+
+    stream.seek(0)
+    stream.truncate()
+    monkeypatch.setenv("TERM", "dumb")
+    fpg.warn("WARNING: tty", "auto")
+    assert stream.getvalue() == "WARNING: tty\n"
+
+
+def test_warn_falls_back_to_yellow(monkeypatch, capsys):
+    monkeypatch.setenv("TERM", "vt100")
+    fpg.warn("WARNING: test", "always")
+    assert capsys.readouterr().err == "\x1b[33mWARNING: test\x1b[0m\n"
 
 
 def test_report_is_quiet_on_stdout_when_clean(tmp_path, capsys):

@@ -10,6 +10,10 @@
 # Relative paths in this file are relative to the folder of this file.
 # Unknown keys, values of the wrong type and missing template files are errors.
 
+# Warning output: "auto" colors only in a TTY, "always" forces color and "never"
+# disables it (CLI: --color). NO_COLOR disables auto, but always has precedence.
+color = "auto"
+
 # Margin around the keys in mm (CLI: --margin).
 margin = 1.0
 

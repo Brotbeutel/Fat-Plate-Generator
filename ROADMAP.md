@@ -10,6 +10,7 @@ Stand: `main` @ `5d7e746` (WP-07 bis WP-20 gemerged); WP-21 liegt auf dem Branch
 
 ## Arbeitspakete
 
+- [x] **WP-26** Farbige Warnungen in der Konsole (`--color auto|always|never`, Config `color`, `NO_COLOR`, Windows-VT-Modus)
 - [x] **WP-01** Stabilizer-Orientierung + Preview/Tests
   - Orientierung zentral konfigurierbar (`OrientationConfig`: horizontal / vertical / spacebar getrennt, Ganzplatten-Transformation)
   - Preview-Tool (`tools/preview.py`) und pytest-Suite

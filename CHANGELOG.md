@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- Colored console warnings: all warning blocks use orange (256-color code `38;5;208`, with yellow fallback) only when `--color auto` detects a suitable terminal. `--color always` forces colors, while `--color never` keeps plain text; `NO_COLOR` disables `auto`, but `always` has precedence. The `color` config key and example config default to `auto`. Output redirection and files remain plain text. Windows enables virtual terminal processing through `ctypes` when available.
+
 - Templates with outer walls: a template STL may be a closed cell (a body with outer walls around the cutout) as well as an open shell. The loader recognises the outer wall of the cell in every layer (the contour that touches the boundary of the whole mesh on all four sides within `RIM_TOLERANCE`, 0.000001 mm, and encloses another contour) and leaves it out without a warning, so both variants give the same cutter and the same plate. The open templates in the repository load exactly as before; a contour inside another contour is still an error unless it is the outer wall. The README no longer says that the mesh must be closed or that the rim of the cell is ignored in general.
 
 - `--edge-fillet SIZE` and `--edge-chamfer SIZE` / config keys `edge_fillet` and `edge_chamfer` treat both horizontal outer plate edges (top and bottom) after extrusion and before cavity subtraction. Fillet and chamfer are mutually exclusive, sizes must stay below half the plate thickness, and sizes must remain below `corner_radius` when vertical corners are rounded. Cutout interference is checked and reported under a separate edge-warning heading. Default `0` preserves the existing STL exactly.
