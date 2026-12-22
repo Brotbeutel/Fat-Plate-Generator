@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import sys
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -53,6 +54,10 @@ DEFAULT_SPACEBAR_POSITION = "centered"
 STEPPED_MODES = ("standard", "wide-caps")
 DEFAULT_STEPPED_KEY = "standard"
 DEFAULT_OUTPUT = "fat_plate_export.stl"
+COLOR_MODES = ("auto", "always", "never")
+ORANGE_256 = "\x1b[38;5;208m"
+YELLOW = "\x1b[33m"
+RESET = "\x1b[0m"
 EPS = 0.02
 SCRIPT_DIR = Path(__file__).resolve().parent
 
@@ -277,6 +282,7 @@ class Settings:
     corner_radius: float = 0.0
     edge_fillet: float = 0.0
     edge_chamfer: float = 0.0
+    color: str = "auto"
     orientation: OrientationConfig = field(default_factory=OrientationConfig)
     templates: TemplateSet = field(default_factory=TemplateSet.defaults)
 
@@ -307,6 +313,9 @@ class Settings:
             raise ValueError(
                 f"edge_fillet and edge_chamfer cannot both be set: "
                 f"edge_fillet={self.edge_fillet}, edge_chamfer={self.edge_chamfer}")
+        if self.color not in COLOR_MODES:
+            raise ValueError(
+                f"color must be one of {COLOR_MODES}, got {self.color!r}")
         thickness = PLATE_Z_MAX - PLATE_Z_MIN
         for name in ("edge_fillet", "edge_chamfer"):
             size = getattr(self, name)
@@ -337,6 +346,7 @@ class Settings:
 CONFIG_KEYS = {                   # key -> kind of value
     "margin": "number",
     "stabilizer_min_unit": "number",
+    "color": "string",
     "single_mesh": "boolean",
     "fuse_f_row": "boolean",
     "corner_radius": "number",
@@ -422,6 +432,10 @@ def settings_from_mapping(raw: dict, config_path: Path, base: Settings | None = 
 
     changes = {key: _config_value(name, key, raw[key], kind)
                for key, kind in CONFIG_KEYS.items() if key in raw}
+    if "color" in changes and changes["color"] not in COLOR_MODES:
+        raise ValueError(
+            f"{name}: 'color' must be one of {COLOR_MODES}, "
+            f"got {changes['color']!r}")
     orientation = _config_table(name, "orientation", raw.get("orientation", {}), CONFIG_ORIENTATION_KEYS)
     templates = _config_table(name, "templates", raw.get("templates", {}), CONFIG_TEMPLATE_KEYS)
 
@@ -1950,46 +1964,112 @@ def check_exported_stl(stl_path: Path, expected_bounds=None,
     return mesh, problems
 
 
-def report_corner_warnings(warnings):
+def _enable_windows_virtual_terminal():
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        handle = kernel32.GetStdHandle(-12)
+        if handle in (0, -1):
+            return False
+        mode = ctypes.c_ulong()
+        if not kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+            return False
+        enable_virtual_terminal = 0x0004
+        if not kernel32.SetConsoleMode(handle, mode.value | enable_virtual_terminal):
+            return False
+        return True
+    except (AttributeError, ImportError, OSError):
+        return False
+
+
+def _warning_color(color="auto"):
+    if color == "never":
+        return None
+    if color == "always":
+        return YELLOW if _terminal_is_256_color_unsupported() else ORANGE_256
+    if "NO_COLOR" in os.environ:
+        return None
+    term = os.environ.get("TERM", "")
+    if term.lower() == "dumb":
+        return None
+    try:
+        is_tty = sys.stderr.isatty()
+    except (AttributeError, OSError):
+        is_tty = False
+    if not is_tty:
+        return None
+    if sys.platform == "win32":
+        if not _enable_windows_virtual_terminal():
+            return None
+    return YELLOW if _terminal_is_256_color_unsupported() else ORANGE_256
+
+
+def _terminal_is_256_color_unsupported():
+    term = os.environ.get("TERM", "")
+    if not term:
+        return False
+    lower = term.lower()
+    if lower in ("dumb", "unknown", "vt100", "vt220"):
+        return True
+    return "256" not in lower and not lower.startswith(("xterm", "screen", "tmux"))
+
+
+def warn(text, color="auto"):
+    """Write one warning block to stderr, preserving its text and coloring whole lines."""
+    mode = color if color in COLOR_MODES else "auto"
+    prefix = _warning_color(mode)
+    if prefix is None:
+        sys.stderr.write(text)
+        if not text.endswith("\n"):
+            sys.stderr.write("\n")
+        return
+    body = text[:-1] if text.endswith("\n") else text
+    for line in body.split("\n"):
+        sys.stderr.write(f"{prefix}{line}{RESET}\n")
+
+
+def report_corner_warnings(warnings, color="auto"):
     if not warnings:
         return
-    print("\nWARNING: one or more plate corners were trimmed:", file=sys.stderr)
+    warn("\nWARNING: one or more plate corners were trimmed:", color)
     for warning in warnings:
-        print(f"  - {warning}", file=sys.stderr)
+        warn(f"  - {warning}", color)
 
 
-def report_edge_warnings(warnings):
+def report_edge_warnings(warnings, color="auto"):
     if not warnings:
         return
-    print("\nWARNING: edge treatment reaches into one or more cutouts:", file=sys.stderr)
+    warn("\nWARNING: edge treatment reaches into one or more cutouts:", color)
     for warning in warnings:
-        print(f"  - {warning}", file=sys.stderr)
+        warn(f"  - {warning}", color)
 
 
-def report_template_warnings(warnings):
+def report_template_warnings(warnings, color="auto"):
     """Print problems found in the templates; the plate is built from them as they are."""
     if not warnings:
         return
-    print("\nWARNING: the template STLs are not exact. The plate is built from them exactly "
-          "as they are:", file=sys.stderr)
+    warn("\nWARNING: the template STLs are not exact. The plate is built from them exactly "
+         "as they are:", color)
     for warning in warnings:
-        print(f"  - {warning}", file=sys.stderr)
+        warn(f"  - {warning}", color)
 
 
-def report_stl_check(mesh, problems, stl_path: Path):
+def report_stl_check(mesh, problems, stl_path: Path, color="auto"):
     """Print the result of ``check_exported_stl``; problems become a warning."""
     if not problems:
         print(f"STL check:       passed ({len(mesh.faces)} triangles, "
               f"volume {mesh.volume:.3f} mm³, "
               f"dimensions {[round(float(e), 4) for e in mesh.extents]} mm)")
         return
-    print("\nWARNING: the exported STL has problems and may not slice or print "
-          "correctly:", file=sys.stderr)
+    warn("\nWARNING: the exported STL has problems and may not slice or print "
+         "correctly:", color)
     for problem in problems:
-        print(f"  - {problem}", file=sys.stderr)
-    print(f"The STL was written anyway: {stl_path}", file=sys.stderr)
-    print("So far this was caused by template STLs that are not exact "
-          "(see README, 'Common Errors').", file=sys.stderr)
+        warn(f"  - {problem}", color)
+    warn(f"The STL was written anyway: {stl_path}", color)
+    warn("So far this was caused by template STLs that are not exact "
+         "(see README, 'Common Errors').", color)
 
 
 def generate(kle_path: Path, settings: Settings, output: Path = Path(DEFAULT_OUTPUT),
@@ -2084,11 +2164,11 @@ def generate(kle_path: Path, settings: Settings, output: Path = Path(DEFAULT_OUT
               f"mirror X {mirror} (KLE y flip built in, matrix {model.matrix})")
     else:
         print("Plate transform: none (--no-global-transform)")
-    report_corner_warnings(model.corner_warnings)
-    report_edge_warnings(model.edge_warnings)
-    report_template_warnings(model.warnings)
+    report_corner_warnings(model.corner_warnings, settings.color)
+    report_edge_warnings(model.edge_warnings, settings.color)
+    report_template_warnings(model.warnings, settings.color)
     mesh, problems = check_exported_stl(output, expected_bounds=expected_bounds)
-    report_stl_check(mesh, problems, output)
+    report_stl_check(mesh, problems, output, settings.color)
     print("\nDone." if not (problems or model.warnings or model.corner_warnings or model.edge_warnings)
           else "\nDone, with warnings.")
 
@@ -2108,6 +2188,10 @@ def build_parser():
     parser.add_argument("--config", type=Path, default=None,
                         help="TOML config file with the settings below (see fat_plate_config.example.toml); "
                              "options on the command line override it")
+    parser.add_argument("--color", choices=COLOR_MODES, default=None,
+                        help="warning color mode: auto = terminal only, always = force, "
+                             "never = plain text "
+                             f"(default: {defaults.color})")
     parser.add_argument("--json", type=Path, default=SCRIPT_DIR / DEFAULT_JSON)
     parser.add_argument("--socket", type=Path, default=None,
                         help=f"socket template (default: {DEFAULT_SOCKET})")
@@ -2237,6 +2321,7 @@ def settings_from_args(args: argparse.Namespace) -> Settings:
         orientation=replace(settings.orientation, **orientation),
         templates=replace(settings.templates, **templates),
         **given(margin=args.margin,
+                color=args.color,
                 stabilizer_min_unit=args.stabilizer_min_unit,
                 corner_radius=args.corner_radius,
                 edge_fillet=args.edge_fillet,

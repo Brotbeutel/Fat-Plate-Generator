@@ -391,6 +391,16 @@ The template is cut at every horizontal plane of the mesh. Between two planes ea
 
 Reads all settings from a TOML file (see *Configuration File* below). Options on the command line override the file. Without `--config` no config file is used.
 
+### Warning Color
+
+```powershell
+--color auto
+--color always
+--color never
+```
+
+`--color auto` is the default. It colors warning lines orange only in a color-capable terminal, when `NO_COLOR` is unset and `TERM` is not `dumb`. Redirected output and files stay plain text. `--color always` forces the same color codes without a terminal, for example in test runs; `--color never` always keeps the text plain. `NO_COLOR` suppresses `auto`, but `always` has precedence. Windows enables virtual-terminal processing when available; if it is unavailable, warnings remain plain text. Invalid color values are configuration/argument errors.
+
 ### Socket
 
 ```powershell
@@ -645,6 +655,7 @@ The file is a convenience, not a different behavior: without `--config`, and wit
 The key names are the option names with an underscore instead of a hyphen. Orientation and template settings are in their own tables:
 
 ```toml
+color = "auto"                       # auto | always | never
 margin = 1.0
 stabilizer_min_unit = 2.0
 single_mesh = true                  # default: one connected mesh; use false to separate far-apart groups
@@ -678,6 +689,7 @@ spacebar_7u_centered = "stl-templates/stabilizer_7-00u_centered.stl"
 
 | Config key                              | Command line option                                        |
 | --------------------------------------- | ---------------------------------------------------------- |
+| `color`                                 | `--color`                                                  |
 | `margin`                                | `--margin`                                                 |
 | `stabilizer_min_unit`                   | `--stabilizer-min-unit`                                    |
 | `single_mesh`                           | `--single-mesh` / `--no-single-mesh` (default: `true`)     |

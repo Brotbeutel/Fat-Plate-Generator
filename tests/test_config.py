@@ -74,6 +74,25 @@ def test_an_empty_config_changes_nothing(tmp_path):
     assert settings("--config", write_config(tmp_path, "")) == fpg.Settings()
 
 
+def test_color_precedence_and_validation(tmp_path):
+    config = write_config(tmp_path, 'color = "always"\n')
+    assert settings().color == "auto"
+    assert settings("--config", config).color == "always"
+    assert settings("--config", config, "--color", "never").color == "never"
+
+
+@pytest.mark.parametrize("value", ["sometimes", "", "AUTO"])
+def test_invalid_color_config_is_rejected(tmp_path, value):
+    config = write_config(tmp_path, f'color = "{value}"\n')
+    with pytest.raises(ValueError, match="color"):
+        settings("--config", config)
+
+
+def test_invalid_color_setting_is_rejected():
+    with pytest.raises(ValueError, match="color"):
+        fpg.Settings(color="sometimes")
+
+
 # --------------------------------------------------------------------------
 # precedence: command line > config file > built-in default
 # --------------------------------------------------------------------------
